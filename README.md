@@ -1,44 +1,459 @@
-# NeuroForge
+# 🔐 NeuroForge — Agentic Identity & Access Management
 
-NeuroForge manages employee access changes. HR reviews a plan, two different approvers decide, and HR applies the approved change. Employees can watch their permissions change in five demo apps. Spring Boot serves the React portals on port 8081, stores requests and audit events in MySQL, and calls a FastAPI/LangGraph planner on port 8012.
+**AI-Assisted Employee Lifecycle Management with Human-in-the-Loop Access Control**
 
-## Set up the team project
+NeuroForge is an intelligent Identity and Access Management (IAM) platform designed to automate and simplify employee access management across an organisation.
 
-| Your starting point | What to do |
-| --- | --- |
-| New laptop or a copy of the earlier AI-only prototype | Clone this repository. Install the Python dependencies in `ai-service/.venv`, initialize an empty MySQL database from `database/schema.sql` and `database/seed.sql`, build React, package Java, then run `start-portals.py --setup`. [First-time setup](START_HERE.md#first-time-setup) |
-| Existing clone with working MySQL portals | Stop the launcher, pull the update, rebuild React and the backend JAR, then start the launcher using your saved service password. The five employee screens use the existing database and accounts. [Update an existing installation](START_HERE.md#update-an-existing-installation) |
-| Already installed and built this version | Start the launcher and open the HR, approver, or employee portal. [Start the portals](START_HERE.md#run-the-three-login-portals) |
+It combines AI-assisted request interpretation, permission analysis, role-based access control, dual human approvals, and audit tracking into a unified workflow.
 
-Each new database generates local passwords for one HR operator, two approvers and seven employee accounts. Manual planning works immediately. For natural-language prefill, set your own Groq key in the launcher terminal. Gmail notification delivery is pending. [Groq setup for the signed-in portal](START_HERE.md#optional-groq-prefill)
+Instead of relying on manual access updates, NeuroForge helps HR teams generate structured access plans for employee role changes and offboarding. Every proposed change is reviewed by two distinct approvers before HR can apply it.
 
-## What is working
+> 🛡️ **Core Principle:** AI assists in planning access changes, while humans retain control over approval and execution.
 
-- Role-change planning, including promotions, demotions, and no-change requests.
-- Offboarding plans that revoke all current permissions.
-- Sorted Grant / Revoke / Retain lists calculated with Python set operations.
-- Required effective date, justification, reporting manager, and assignment-type checks.
-- Explicit missing-detail questions and conflict detection.
-- Advisory risk suggestions with clear reasons; every change still requires two approvals.
-- Groq-powered interpretation with strict structured output and local validation;
-  OpenAI remains an optional alternative.
-- Local request form with employee names, draft review, risk reasons, and activity steps.
-- Editable mock defaults, request title,
-  priority, requester reference, business unit, and read-only employee role/department.
-- Optional **Describe the request → Use AI to fill form** workflow. The model fills
-  the form; the requester reviews it and completes missing details before generating
-  the final draft. Regular form entry needs no model key.
-- Authenticated submission, two-approver voting, an effective-date check on Apply, and a per-request audit timeline in the Java/MySQL portal.
-- Employee screens for Code Repository, Project Tracker, Team Directory, HR Portal and Finance & Expense. Each compares the required permission with the signed-in employee's current permissions and refreshes about every seven seconds.
+---
 
-**Validation:** 68 automated tests pass. All eight synthetic live Groq cases passed
-in the final run; see [the saved results](docs/live-smoke-results.json). One initial
-polite role-change case over-clarified; the prompt was refined and the full suite
-rerun successfully. This is a smoke test, not proof of perfect language understanding.
+## 📑 Table of Contents
 
-## Run the standalone Python planning form
+- [Overview](#-overview)
+- [Problem Statement](#-problem-statement)
+- [System Architecture](#-system-architecture)
+- [Core Workflow](#-core-workflow)
+- [Key Features](#-key-features)
+- [Technology Stack](#-technology-stack)
+- [Getting Started](#-getting-started)
+- [AI Planning Service](#-ai-planning-service)
+- [API Reference](#-api-reference)
+- [Testing and Validation](#-testing-and-validation)
+- [Project Structure](#-project-structure)
+- [Security and Access Control](#-security-and-access-control)
+- [Current Limitations](#-current-limitations)
+- [Documentation](#-documentation)
 
-For a draft-only planner development session, start in `ai-service/`. The team setup above runs the complete signed-in workflow.
+---
+
+## 🌐 Overview
+
+Employee lifecycle changes such as promotions, department transfers, and offboarding require corresponding updates to application permissions.
+
+Traditional access management processes can involve multiple manual steps, making it difficult to maintain consistency, prevent excessive permissions, and track changes.
+
+NeuroForge addresses this through an AI-assisted workflow that:
+
+- Interprets employee access requests.
+- Retrieves employee and role information.
+- Compares existing permissions with required permissions.
+- Generates structured Grant, Revoke, and Retain operations.
+- Identifies missing information and potential conflicts.
+- Suggests access risk levels.
+- Requires approval from two different approvers.
+- Allows HR to apply approved changes.
+- Maintains a persistent audit trail.
+
+The platform also provides employee-facing demo applications that reflect permission changes made through the IAM workflow.
+
+---
+
+## 🎯 Problem Statement
+
+Organisations need a reliable way to manage employee access throughout the employee lifecycle.
+
+Manual access management creates challenges such as:
+
+- Employees retaining permissions they no longer require.
+- Delays in updating access after role changes.
+- Inconsistent permission assignments.
+- Insufficient visibility into approval decisions.
+- Difficulty tracking who approved or applied an access change.
+
+**NeuroForge aims to make employee access management structured, transparent, and controlled through AI-assisted planning and human approvals.**
+
+---
+
+## 🏗️ System Architecture
+
+NeuroForge follows a modular architecture with separate frontend, backend, database, and AI planning services.
+
+<details>
+<summary><strong>Architecture Overview</strong></summary>
+
+```text
+                 HR / APPROVER / EMPLOYEE
+                           |
+                           ▼
+                  REACT FRONTEND
+                   (Vite + TypeScript)
+                           |
+                           ▼
+                 SPRING BOOT BACKEND
+                       (Java 21)
+                           |
+             ┌─────────────┼─────────────┐
+             |             |             |
+             ▼             ▼             ▼
+          AUTH &        EMPLOYEE       APPROVAL
+        SECURITY        SERVICES       SERVICES
+             |             |             |
+             └─────────────┼─────────────┘
+                           |
+                           ▼
+                       MySQL
+              Requests / Permissions /
+                Approvals / Audit Logs
+                           |
+                           ▼
+                   FASTAPI SERVICE
+                           |
+                           ▼
+                    LANGGRAPH AGENT
+                           |
+             ┌─────────────┼─────────────┐
+             |             |             |
+             ▼             ▼             ▼
+         INTERPRET      RETRIEVE      COMPARE
+          REQUEST       EMPLOYEE     PERMISSIONS
+             |             |             |
+             └─────────────┼─────────────┘
+                           |
+                           ▼
+                    ACCESS PLAN
+                           |
+                           ▼
+                BACKEND VALIDATION
+                           |
+                           ▼
+                 HUMAN APPROVALS
+                       (2/2)
+                           |
+                           ▼
+                    HR APPLIES
+                           |
+                           ▼
+                 AUDIT LOG + EMPLOYEE
+                   PERMISSION UPDATES
+```
+
+</details>
+
+### Architecture Components
+
+| Component | Responsibility |
+|---|---|
+| React Frontend | Provides HR, Approver, and Employee portals. |
+| Spring Boot Backend | Handles authentication, authorization, requests, approvals, and access changes. |
+| FastAPI Service | Exposes the AI-assisted planning functionality. |
+| LangGraph | Coordinates request interpretation and access planning. |
+| MySQL | Stores employee information, permissions, requests, approvals, and audit events. |
+| Groq / OpenAI | Optional language model providers for natural-language request interpretation. |
+
+### Service Ports
+
+| Service | Port |
+|---|---|
+| React Portals served through Spring Boot | `8081` |
+| Spring Boot Backend | `8081` |
+| Integrated FastAPI AI Service | `8012` |
+| Standalone Python Planner Demo | `8002` |
+
+---
+
+## 🔄 Core Workflow
+
+NeuroForge follows a controlled employee access lifecycle.
+
+### 1. Request Creation
+
+HR initiates an employee access request by selecting a request type:
+
+- Role Change
+- Offboarding
+
+The request includes employee information, justification, effective date, reporting manager, and assignment type.
+
+### 2. AI-Assisted Planning
+
+The LangGraph-based planner interprets the request and retrieves the relevant employee information.
+
+It compares the employee's current permissions with the permissions required for the target role.
+
+### 3. Permission Calculation
+
+The system generates three permission categories:
+
+| Operation | Meaning |
+|---|---|
+| Grant | Permissions that need to be added. |
+| Revoke | Permissions that need to be removed. |
+| Retain | Permissions that remain unchanged. |
+
+These lists are calculated using Python set operations.
+
+### 4. Validation and Risk Assessment
+
+The system checks for:
+
+- Missing request information.
+- Unsupported or ambiguous details.
+- Employee and policy conflicts.
+- Required effective dates.
+- Justification and manager information.
+- Assignment-type validity.
+
+It also provides advisory risk suggestions with explanations.
+
+### 5. Dual Approval
+
+The generated plan is submitted for review.
+
+Two different approvers must approve the request before it can proceed.
+
+Approval progression:
+
+`0/2 → 1/2 → 2/2`
+
+### 6. HR Applies the Approved Change
+
+After both approvals are received, HR can apply the request, subject to the effective-date check.
+
+### 7. Audit and Employee Updates
+
+The system records the request and its approval/application activity.
+
+Employees can view their updated permissions through the five demo applications.
+
+---
+
+## ✨ Key Features
+
+### 1. 👥 Employee Lifecycle Management
+
+Supports structured access planning for:
+
+- Promotions.
+- Demotions.
+- Employee role changes.
+- Offboarding.
+- No-change requests.
+
+Offboarding plans calculate the revocation of all current permissions.
+
+### 2. 🤖 AI-Assisted Request Interpretation
+
+Users can describe an access request in natural language.
+
+Example:
+
+`Could you give EF-1001 the MANAGER role?`
+
+The AI service extracts relevant information into structured fields.
+
+Features include:
+- Natural-language request interpretation.
+- Structured JSON output.
+- Missing-detail detection.
+- Clarification questions.
+- Conflict detection.
+- Local validation of extracted information.
+
+The AI model assists with interpretation but does not directly modify employee permissions.
+
+### 3. 🔑 Intelligent Permission Planning
+
+NeuroForge calculates permission differences between the employee's current role and the requested role.
+
+The result is divided into:
+
+- Grant permissions.
+- Revoke permissions.
+- Retain permissions.
+
+The planning engine uses Python set operations to calculate these differences.
+
+### 4. ⚠️ Risk Assessment
+
+The system provides advisory risk suggestions with clear reasons.
+
+Risk classification helps reviewers understand the potential impact of an access change.
+
+However, risk suggestions do not replace human approval. Every applicable change still requires two approvals.
+
+### 5. 📝 Guided Request Creation
+
+HR can create requests using a regular form without requiring an AI provider key.
+
+The request interface supports:
+
+- Employee selection.
+- Request title.
+- Priority.
+- Requester reference.
+- Business unit.
+- Effective date.
+- Justification.
+- Reporting manager.
+- Assignment type.
+- Draft review and activity steps.
+
+Employee role and department information are displayed as read-only fields.
+
+### 6. 👨‍⚖️ Dual Human Approval
+
+Every submitted access request follows a two-approver workflow.
+
+- Two distinct approvers review the request.
+- Approval progress is tracked.
+- HR can apply the change only after both approvals.
+- Effective-date validation is performed during Apply.
+
+### 7. 📜 Audit Logging
+
+The Java backend maintains persistent audit records for request and approval activity.
+
+This provides traceability into the access management process.
+
+### 8. 🖥️ Employee Demo Applications
+
+Employees can observe how their permissions affect access to different organisational applications.
+
+NeuroForge includes five employee-facing demo applications:
+
+| Application | Purpose |
+|---|---|
+| Code Repository | Demonstrates repository access permissions. |
+| Project Tracker | Demonstrates project management access. |
+| Team Directory | Demonstrates employee directory permissions. |
+| HR Portal | Demonstrates HR-related access. |
+| Finance & Expense | Demonstrates finance application access. |
+
+Each application compares its required permission with the signed-in employee's current permissions.
+
+The screens refresh approximately every seven seconds to reflect permission changes.
+
+---
+
+## 🧠 AI Planning Engine
+
+The AI planning service is built using FastAPI and LangGraph.
+
+Its workflow follows:
+
+```text
+Interpret Request
+       |
+       ▼
+Retrieve Employee
+       |
+       ▼
+Compare Permissions
+       |
+       ▼
+Generate Access Plan
+       |
+       ▼
+Validate and Return Draft
+```
+
+### LangGraph Responsibilities
+
+| Stage | Responsibility |
+|---|---|
+| Interpret | Understand the requested employee action and target role. |
+| Retrieve Employee | Obtain relevant employee information. |
+| Compare Permissions | Calculate Grant, Revoke, and Retain operations. |
+| Create Plan | Generate the structured access plan. |
+
+The graph requests clarification when the employee, action, or target role is ambiguous or required records and policies are unavailable.
+
+### Model Integration
+
+- **Groq:** Used for natural-language interpretation.
+- **OpenAI:** Supported as an optional alternative.
+- **Rule-Based Processing:** Supports direct role changes and offboarding without requiring a model call.
+
+Provider selection is explicit. The system does not silently fall back to another provider.
+
+---
+
+## 🧰 Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React, Vite, TypeScript |
+| Backend | Java 21, Spring Boot |
+| AI Service | Python, FastAPI |
+| Agent Framework | LangGraph |
+| Database | MySQL |
+| Authentication | JWT-based authentication |
+| AI Providers | Groq, OpenAI (optional) |
+| Build Tools | Maven, npm, pip |
+| Testing | Python unittest, JavaScript syntax checks, live smoke tests |
+
+---
+
+## 🚀 Getting Started
+
+NeuroForge supports three starting scenarios depending on the current development environment.
+
+### 📋 Prerequisites
+
+- Java 21.
+- Python 3.13 (tested version).
+- Node.js and npm.
+- MySQL.
+- Maven.
+- Git.
+
+### 1. First-Time Setup
+
+For a new laptop or a fresh repository clone:
+
+1. Clone the repository.
+2. Install Python dependencies in `ai-service/.venv`.
+3. Initialise an empty MySQL database using:
+   - `database/schema.sql`
+   - `database/seed.sql`
+4. Build the React frontend.
+5. Package the Java backend.
+6. Run the portal launcher.
+
+```bash
+python start-portals.py --setup
+```
+
+Refer to the detailed [First-Time Setup Guide](START_HERE.md#first-time-setup) for the complete procedure.
+
+### 2. Updating an Existing Installation
+
+If you already have a working installation:
+
+1. Stop the portal launcher.
+2. Pull the latest repository changes.
+3. Rebuild React.
+4. Rebuild the backend JAR.
+5. Restart the launcher using the saved service password.
+
+Refer to [Update an Existing Installation](START_HERE.md#update-an-existing-installation).
+
+### 3. Running the Portals
+
+Once the application is installed and built, start the launcher and access the three login portals:
+
+- HR Portal.
+- Approver Portal.
+- Employee Portal.
+
+Refer to [Run the Three Login Portals](START_HERE.md#run-the-three-login-portals).
+
+---
+
+## 🧪 Standalone Python Planning Demo
+
+The repository also includes a standalone Python planning form for AI planner development.
+
+This is separate from the complete signed-in Java/MySQL workflow.
+
+### Setup
+
+Navigate to `ai-service/`:
 
 ```bash
 python3 -m venv .venv
@@ -47,69 +462,47 @@ python -m pip install -r requirements.lock.txt
 python -m uvicorn app.main:app --reload --port 8002
 ```
 
-Open [the request form](http://127.0.0.1:8002/) or
-[interactive API docs](http://127.0.0.1:8002/docs). On Windows, activate with
-`.venv\Scripts\activate` instead. Python 3.13 is the tested version.
+On Windows:
 
-Port 8002 is used for this local handoff to avoid the earlier demo server on 8000.
-The service can use port 8000 when it is free. Use the same port in the browser as
-in the server command. Different server processes have different key environments.
-
-Mock mode prefills an editable role-change request automatically. Choose the
-request type and edit its details as needed. Demo effective dates
-use the next weekday in Asia/Kolkata; no date scheduling or approval is performed.
-The requester reference is labeled demo text and never supplies authentication.
-HTTP mode does not auto-populate synthetic demo values.
-
-Default `BACKEND_MODE=mock` uses seven synthetic employees and never submits,
-approves, applies, or persists access changes. No API key is required for manual
-form entry or deterministic planning. The local form has no production login.
-
-## Where the Groq key is used
-
-The key stays in the server environment. Selecting **Use AI to fill form** sends
-only the description and supplied request details to the configured provider.
-Groq extracts fields into typed JSON. Backend lookup and permission calculation
-then run in Python. No employee database records or policy tables are added to
-the model input, and no tools or permission-changing authority are given to it.
-
-The regular **Generate access plan** form button sends typed fields and makes no
-model call. API clients can explicitly select the model with `use_model: true`.
-The form shows whether the current server has a provider configured; configuration
-is not a guarantee of provider availability. Review extracted fields before continuing.
-
-Follow [Groq setup](docs/GROQ_SETUP.md) to enter the key privately, or
-[OpenAI setup](docs/MODEL_SETUP.md) for that alternative. Never commit real keys;
-`.env.example` documents variable names, `.env` is ignored, and automatic `.env`
-loading is not implemented. Provider selection is explicit; no silent fallback occurs.
-
-## Workflow and ownership
-
-```text
-Interpret → Retrieve Employee → Compare Permissions → Create Plan
+```powershell
+.venv\Scripts\activate
 ```
 
-The graph stops when the requested employee/action/role needs clarification or a
-record/policy is missing. Once intent is clear, missing request metadata can still
-be shown alongside a draft. `extracted_details` supports partial form prefill.
+Open:
 
-Java owns authentication, authorization, employee/policy data, request persistence,
-idempotency, two distinct approvals, Gmail, audit records, and applying changes.
-In the integrated application, React calls authenticated Java routes that delegate
-planning to Python. The standalone form directly calls Python only for this demo.
+- Request Form: `http://127.0.0.1:8002/`
+- Interactive API Documentation: `http://127.0.0.1:8002/docs`
 
-## API
+### Mock Mode
+
+The default configuration uses:
+
+`BACKEND_MODE=mock`
+
+Mock mode:
+- Uses seven synthetic employees.
+- Supports manual request entry and deterministic planning.
+- Does not submit, approve, apply, or persist access changes.
+- Does not require an API key for regular form usage.
+
+The standalone form does not provide production login or authentication.
+
+---
+
+## 🔌 API Reference
+
+The Python planning service exposes the following endpoints.
 
 | Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/health` | Service status, backend mode, non-secret model configuration |
-| GET | `/agent/form-options` | Employee/role choices and non-secret model configuration |
-| POST | `/agent/role-change` | Typed employee_code, target_role, and details → draft |
-| POST | `/agent/offboard` | Typed employee_code and details → offboarding draft |
-| POST | `/agent/plan` | Message, optional details, and use_model flag → interpretation/draft |
-| POST | `/agent/submit` | Revalidate reviewed plan and ask Java to persist PENDING_APPROVAL |
+|---|---|---|
+| GET | `/health` | Service status and non-secret model configuration. |
+| GET | `/agent/form-options` | Employee and role choices. |
+| POST | `/agent/role-change` | Generate a role-change draft. |
+| POST | `/agent/offboard` | Generate an offboarding draft. |
+| POST | `/agent/plan` | Interpret a message and generate a draft. |
+| POST | `/agent/submit` | Revalidate a reviewed plan and request Java persistence. |
 
-Example typed request to `/agent/role-change`:
+### Example: Role-Change Request
 
 ```json
 {
@@ -130,17 +523,7 @@ Example typed request to `/agent/role-change`:
 }
 ```
 
-Employee EF-1001 currently has the ENGINEER role. This draft grants REPORT_VIEW
-and TEAM_DIRECTORY, revokes GIT_READ and GIT_WRITE, and retains JIRA_EDIT and
-VPN_ACCESS. No current access changes while generating it.
-
-`request_context` is optional descriptive metadata preserved in the draft.
-Priority is urgency, independent of the computed risk suggestion. On HTTP
-submission, non-default context is forwarded to Java as `request_context`;
-Java must support this optional object and still derive the authenticated
-requester from the token rather than `requester_reference`.
-
-For message input, `/agent/plan` accepts:
+### Example: Natural-Language Request
 
 ```json
 {
@@ -149,56 +532,216 @@ For message input, `/agent/plan` accepts:
 }
 ```
 
-This calls the configured provider. `use_model` defaults to false; rule-based
-input supports direct role changes and offboarding. Details can be structured or
-explicitly marked clauses, such as `effective date: 2026-11-23; manager: EF-1002`.
-Names alone and ambiguous relative dates require clarification.
+`use_model` defaults to `false`. Set it to `true` to invoke the configured model provider.
 
-## Java integration and submission
+### Submission and Validation
 
-The default mock service has submission disabled. In HTTP mode, each list/planning/
-submission call requires a backend-issued Bearer token forwarded to Java. Drafts
-need complete details, actual changes, supported assignment types, and versioned
-records before becoming eligible for submission.
+The `/agent/submit` endpoint accepts a reviewed plan:
 
-`POST /agent/submit` takes `{"plan": <reviewed plan>}` and an `Idempotency-Key`
-UUID header. It fetches fresh records and recomputes the plan without another
-model call. Stale/modified permissions or versions, incomplete details, no-change
-requests, and temporary assignments are blocked. Java must enforce authorization,
-atomic version checks, and durable idempotency itself. Only a matching
-PENDING_APPROVAL receipt with zero of two approvals is accepted.
+```json
+{
+  "plan": "<reviewed plan>"
+}
+```
 
-The portal launcher configures Java and Python together. Backend developers can also run the [directory integration check](backend/README.md#local-directory-integration-check) and consult the [planner-to-Java contract](docs/BACKEND_CONTRACT.md).
+Submission also requires an `Idempotency-Key` UUID header.
 
-## Tests and handoff
+Before forwarding a request to Java, the Python service:
+- Fetches fresh employee and permission records.
+- Recomputes the access plan.
+- Validates request details.
+- Checks record versions and permission changes.
+- Blocks incomplete, stale, or modified plans.
+- Accepts only a matching `PENDING_APPROVAL` receipt with zero of two approvals.
 
-Run these planner checks from `ai-service/` with its virtual environment active.
+Java remains responsible for final authorization, atomic version checks, durable idempotency, and persistence.
+
+---
+
+## 🔒 Security and Access Control
+
+NeuroForge separates AI-assisted planning from the actual execution of access changes.
+
+### Security Responsibilities
+
+| Component | Responsibility |
+|---|---|
+| Java Backend | Authentication, authorization, employee and policy data. |
+| Approval Service | Two distinct approval decisions. |
+| Python Planner | Interpretation, planning, and validation. |
+| MySQL | Persistent requests, approvals, and audit records. |
+| HR Portal | Applying approved access changes. |
+
+### Important Security Design Decisions
+
+- AI does not directly modify employee permissions.
+- Every access change requires two human approvals.
+- The authenticated requester is derived from the backend token, not from the descriptive `requester_reference` field.
+- Model-generated fields undergo local validation.
+- Submission revalidates the reviewed plan against fresh records.
+- Provider API keys remain in the server environment.
+- No real API keys should be committed to the repository.
+
+---
+
+## 🧪 Testing and Validation
+
+The project includes automated tests and synthetic live model validation.
+
+<details>
+<summary><strong>Validation Results</strong></summary>
+
+| Test | Result |
+|---|---|
+| Automated Python tests | 68 passed |
+| Synthetic live Groq cases | 8 passed in the final run |
+| JavaScript syntax check | Included in validation workflow |
+| OpenAPI export | Included in validation workflow |
+
+The live Groq cases are synthetic smoke tests, not proof of perfect natural-language understanding.
+
+</details>
+
+### Run Planner Tests
+
+From `ai-service/` with the virtual environment activated:
 
 ```bash
 python -m unittest discover -s tests -v
+```
+
+### Check Frontend JavaScript
+
+```bash
 node --check app/static/app.js
+```
+
+### Export OpenAPI Specification
+
+```bash
 python scripts/export_openapi.py
 ```
 
-Node builds the React portal and runs the optional standalone JavaScript syntax
-check. The Python tests use simulated model and Java responses. The opt-in
-`python scripts/live_smoke.py --run` sends eight synthetic fixtures to Groq through
-the local mock server. Without `--run`, it only prints the cases.
+### Run Live Smoke Tests
 
-- [Handoff and progress message](docs/HANDOFF.md): completed work and teammate responsibilities.
-- [Current API schema](docs/ai-service.openapi.json): generated from actual Python code.
-- [Groq setup](docs/GROQ_SETUP.md) and [OpenAI setup](docs/MODEL_SETUP.md): private local configuration.
-- [Backend setup](docs/BACKEND_SETUP.md) and [contract proposal](docs/BACKEND_CONTRACT.md): integration requirements.
+```bash
+python scripts/live_smoke.py --run
+```
 
-## Limits the team must know
+This runs eight synthetic fixtures through Groq using the local mock server.
 
-- ARCHIVE asks for clarification because record-retention/access semantics are undefined.
-- No server-side conversation history. The browser keeps extracted fields for the
-  current form; API clients resend complete request details.
-- TEMPORARY is metadata only and remains draft-only until expiry is implemented.
-- The report's key permission lists are treated as complete role policies. Exceptions
-  and separately granted entitlements are not modeled; confirm these with the backend team.
+Without `--run`, the script only prints the test cases.
+
+---
+
+## 📂 Project Structure
+
+```text
+NeuroForge/
+│
+├── backend/
+│   ├── src/main/java/com/neuroforge/
+│   │   ├── config/
+│   │   ├── entity/
+│   │   ├── repository/
+│   │   ├── dto/
+│   │   ├── service/
+│   │   ├── controller/
+│   │   ├── security/
+│   │   └── exception/
+│   │
+│   ├── src/main/resources/
+│   └── pom.xml
+│
+├── ai-service/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── agent/
+│   │   ├── services/
+│   │   ├── models/
+│   │   └── static/
+│   │
+│   ├── tests/
+│   ├── scripts/
+│   └── requirements.lock.txt
+│
+├── frontend/
+│   └── src/
+│       ├── api/
+│       ├── components/
+│       ├── pages/
+│       ├── context/
+│       └── types/
+│
+├── database/
+│   ├── schema.sql
+│   └── seed.sql
+│
+├── docs/
+│   ├── HANDOFF.md
+│   ├── BACKEND_CONTRACT.md
+│   ├── BACKEND_SETUP.md
+│   ├── GROQ_SETUP.md
+│   ├── MODEL_SETUP.md
+│   ├── live-smoke-results.json
+│   └── ai-service.openapi.json
+│
+├── START_HERE.md
+├── start-portals.py
+└── README.md
+```
+
+---
+
+## 📚 Documentation
+
+Additional documentation is available inside the `docs/` directory.
+
+| Document | Description |
+|---|---|
+| `START_HERE.md` | Initial setup, updates, and portal startup. |
+| `docs/HANDOFF.md` | Project progress and teammate responsibilities. |
+| `docs/BACKEND_SETUP.md` | Backend integration setup. |
+| `docs/BACKEND_CONTRACT.md` | Planner-to-Java integration contract. |
+| `docs/GROQ_SETUP.md` | Groq API configuration. |
+| `docs/MODEL_SETUP.md` | OpenAI configuration. |
+| `docs/ai-service.openapi.json` | Python service API specification. |
+| `docs/live-smoke-results.json` | Saved synthetic model test results. |
+
+---
+
+## ⚠️ Current Limitations and Future Scope
+
+NeuroForge is a working prototype, and some enterprise capabilities remain outside the current implementation.
+
+| Area | Current Status |
+|---|---|
+| Role-change planning | Working |
+| Offboarding planning | Working |
+| Permission comparison | Working |
+| Dual approval | Working |
+| HR Apply workflow | Working |
+| Audit history | Working |
+| Employee demo applications | Working |
+| Natural-language interpretation | Supported through configured model providers |
+| Gmail notification delivery | Pending |
+| Production SSO | Future work |
+| Scheduled Apply | Future work |
+| External IAM integrations | Future work |
+| Temporary access expiry | Not implemented; temporary assignments remain draft-only |
+
+### Additional Constraints
+
+- ARCHIVE requests require clarification because record-retention and access semantics are not yet defined.
+- The system does not maintain server-side conversation history.
 - Risk classifications are demo heuristics, not an approved enterprise security policy.
-- Java provides local session login, approval, Apply and persistent audit records. Gmail delivery, production SSO, scheduled Apply and external IAM connectors remain future work.
-- Groq free-plan availability/rate limits depend on the account; failures return safe
-  messages and the manual form stays available.
+- Role permission lists are treated as complete policies; separately granted entitlements and exceptions are not modelled.
+- Groq availability and rate limits depend on the provider account.
+
+---
+
+<p align="center">
+  <strong>🔐 NeuroForge</strong><br/>
+  <i>Intelligent Access Management. Human-Controlled Decisions.</i><br/><br/>
+  Built to make employee access changes smarter, safer, and more transparent. 🚀
+</p>
